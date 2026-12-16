@@ -92,6 +92,21 @@ Open http://localhost:5500 — create an account, and start adding data.
 
 ---
 
+## Open it as a Telegram Mini App
+
+The app already includes Telegram's Mini App script (`js/telegram.js`), so inside
+Telegram it goes full-screen, uses Telegram's Back button and confirm dialogs,
+and opens CSV export in your normal browser.
+
+1. In Telegram, open **@BotFather**.
+2. New bot: send `/newbot`, choose a name (e.g. *MyMoney*) and a username ending in `bot`.
+   (Or use an existing bot of yours.)
+3. Send `/mybots` → pick the bot → **Bot Settings** → **Configure Mini App** →
+   **Enable Mini App** → send `https://sovann-mony.github.io/mymoney/`.
+4. Optional button in the chat: **Bot Settings → Menu Button** → URL
+   `https://sovann-mony.github.io/mymoney/`, title `MyMoney`.
+5. Open the bot and tap **Open** (or the menu button). Sign in once — the session is remembered.
+
 ## Features
 
 - **Auth** — email + password, each person sees only their own data.
