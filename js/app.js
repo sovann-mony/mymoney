@@ -90,6 +90,7 @@ window.App = (function () {
     const key = currentRoute();
     const r = ROUTES[key];
     titleEl.textContent = r.title;
+    if (window.TG) window.TG.syncBackButton(key);
 
     [...tabbar.querySelectorAll("a")].forEach((a) =>
       a.classList.toggle("active", a.dataset.tab === r.tab));
@@ -530,6 +531,12 @@ window.App = (function () {
   }
 
   async function exportCSV() {
+    // Telegram's in-app browser can't save downloads: open the full site instead.
+    if (window.TG && window.TG.inTelegram) {
+      toast("Opening in your browser to export…");
+      window.TG.openExternal(location.href.split("#")[0] + "#/reports");
+      return;
+    }
     try {
       const rows = await window.API.listTransactions({ limit: 5000 });
       const head = ["Date", "Description", "Category", "Account", "Amount"];
@@ -915,7 +922,8 @@ window.App = (function () {
   function bindDeletes() {
     const wire = (attr, fn, label) =>
       screenEl.querySelectorAll(`[${attr}]`).forEach((b) => b.onclick = async () => {
-        if (!confirm(`Delete this ${label}?`)) return;
+        const ok = window.TG ? await window.TG.confirmAsync(`Delete this ${label}?`) : confirm(`Delete this ${label}?`);
+        if (!ok) return;
         try { await fn(b.getAttribute(attr)); toast("Deleted"); route(); }
         catch (e) { toast(e.message || "Couldn't delete"); }
       });
