@@ -43,6 +43,22 @@ window.App = (function () {
     if (c === "KHR" && base === "USD") return v / r;
     return v;
   }
+  // base-currency amount shown in the other currency
+  const altCur = () => (state.currency === "KHR" ? "USD" : "KHR");
+  function fromBase(v, cur) {
+    const r = Number(state.rate) || 4100, base = state.currency;
+    if (cur === base) return v;
+    return cur === "KHR" ? v * r : v / r;
+  }
+  // sum a list per currency: [{amt, cur}] -> {USD, KHR, base}
+  function sumByCur(items) {
+    const o = { USD: 0, KHR: 0, base: 0 };
+    items.forEach(({ amt, cur }) => { const c = cur === "KHR" ? "KHR" : "USD"; o[c] += amt; o.base += toBase(amt, c); });
+    return o;
+  }
+  const altLine = (baseV) => "≈ " + money(fromBase(baseV, altCur()), false, altCur());
+  const splitChips = (o, abs) => ["USD", "KHR"].filter((c) => o[c])
+    .map((c) => `<span>${c} ${esc(money(abs ? Math.abs(o[c]) : o[c], false, c))}</span>`).join("");
   const tCur = (t) => (t.account && t.account.currency) || "USD";
   const tBase = (t) => toBase(t.amount, tCur(t));
   const accLabel = (a) => `${a.name} (${a.currency || "USD"})`;
@@ -219,7 +235,8 @@ window.App = (function () {
       .sort((a, b) => a.i.diffDays - b.i.diffDays).slice(0, 3);
     $("bellDot").classList.toggle("hidden", upcoming.length === 0);
 
-    const netWorth = accounts.reduce((s, a) => s + toBase(a.balance, a.currency), 0);
+    const nw = sumByCur(accounts.map((a) => ({ amt: Number(a.balance), cur: a.currency })));
+    const netWorth = nw.base;
     const income = txns.filter((t) => t.amount > 0).reduce((s, t) => s + tBase(t), 0);
     const spending = txns.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(tBase(t)), 0);
 
@@ -267,6 +284,8 @@ window.App = (function () {
       <div class="hero">
         <div class="l">${esc(T("d.netWorth"))}</div>
         <div class="v">${money(netWorth)}</div>
+        <div class="alt">${esc(altLine(netWorth))}</div>
+        ${nw.USD && nw.KHR ? `<div class="split">${splitChips(nw)}</div>` : ""}
         ${change ? `<div class="d">${change}</div>` : ""}
       </div>
       <div class="stat-grid">
@@ -325,13 +344,15 @@ window.App = (function () {
 
   async function renderAccounts() {
     const [accounts, transfers] = await Promise.all([window.API.listAccounts(), window.API.listTransfers(8)]);
-    const assets = accounts.filter((a) => a.balance >= 0).reduce((s, a) => s + toBase(a.balance, a.currency), 0);
-    const debt = accounts.filter((a) => a.balance < 0).reduce((s, a) => s + Math.abs(toBase(a.balance, a.currency)), 0);
+    const as = sumByCur(accounts.filter((a) => a.balance >= 0).map((a) => ({ amt: Number(a.balance), cur: a.currency })));
+    const ds = sumByCur(accounts.filter((a) => a.balance < 0).map((a) => ({ amt: Math.abs(Number(a.balance)), cur: a.currency })));
+    const assets = as.base, debt = ds.base;
+    const statSplit = (o) => (o.USD && o.KHR) ? `<div class="split">${["USD", "KHR"].map((c) => `${c} ${esc(money(o[c], false, c))}`).join("<br>")}</div>` : "";
 
     screenEl.innerHTML = `
       <div class="stat-grid" style="margin-bottom:8px">
-        <div class="stat"><div class="l">${esc(T("a.assets"))}</div><div class="v pos">${money(assets)}</div></div>
-        <div class="stat"><div class="l">${esc(T("a.debt"))}</div><div class="v danger">${money(debt)}</div></div>
+        <div class="stat"><div class="l">${esc(T("a.assets"))}</div><div class="v pos">${money(assets)}</div><div class="alt">${esc(altLine(assets))}</div>${statSplit(as)}</div>
+        <div class="stat"><div class="l">${esc(T("a.debt"))}</div><div class="v danger">${money(debt)}</div><div class="alt">${esc(altLine(debt))}</div>${statSplit(ds)}</div>
       </div>
       <div class="section-label">${esc(T("a.yours"))}</div>
       ${accounts.length ? `<div class="list">${accounts.map((a) => {
