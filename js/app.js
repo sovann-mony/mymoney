@@ -54,7 +54,7 @@ window.App = (function () {
     const initial = esc((state.profileName || "?").trim().charAt(0).toUpperCase());
     const src = avatarSrc();
     if (!src) { el.innerHTML = initial; return; }
-    el.innerHTML = `<img alt="" src="${esc(src)}">`;
+    el.innerHTML = `<img alt="" src="${esc(src)}" style="width:100%;height:100%;max-width:100%;object-fit:cover;border-radius:50%;display:block">`;
     el.firstChild.onerror = () => { el.innerHTML = initial; };
   }
   // centre-crop to a square and shrink, so the photo is small enough to keep on the profile row
@@ -769,9 +769,9 @@ window.App = (function () {
     screenEl.innerHTML = `
       <div class="card profile-head" style="margin-top:8px">
         <div class="avatar xl" id="setAvatar"></div>
-        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
-          <button class="btn-ghost" id="pickPhoto">${esc(T("s.changePhoto"))}</button>
-          ${profile.avatar_url ? `<button class="btn-ghost danger-ghost" id="removePhoto">${esc(T("s.removePhoto"))}</button>` : ""}
+        <div style="flex:1;min-width:0;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn-ghost" id="pickPhoto" style="flex:1;padding:9px 10px">${esc(T("s.changePhoto"))}</button>
+          ${profile.avatar_url ? `<button class="btn-ghost danger-ghost" id="removePhoto" style="flex:1;padding:9px 10px">${esc(T("s.removePhoto"))}</button>` : ""}
         </div>
         <input type="file" id="photoInput" accept="image/*" class="hidden">
       </div>
