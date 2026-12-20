@@ -10,10 +10,8 @@ window.TG = (function () {
   if (inTelegram) {
     tg.ready();
     tg.expand(); // use the full screen height
-    try {
-      tg.setHeaderColor("#F6F7FB");
-      tg.setBackgroundColor("#F6F7FB");
-    } catch (e) { /* older Telegram clients */ }
+    // Header/background colours follow the app theme (see prefs.js).
+    if (window.Prefs) window.Prefs.setTheme(window.Prefs.theme);
     document.documentElement.classList.add("in-telegram");
 
     // Telegram's own Back button: go back one screen, or to the dashboard.
