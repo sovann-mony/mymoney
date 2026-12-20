@@ -86,6 +86,8 @@ window.Prefs = (function () {
       "s.alertsHint": "Over budget, goal reached, card and loan due dates (3 days before), and a monthly report on the 1st.",
       "s.testAlert": "Send test alert", "s.sendReport": "Send report now", "s.badChat": "Chat ID should be a number like -4991807280",
       "s.rpc.sent": "Sent to Telegram ✓", "s.rpc.no_chat": "Add a group chat ID first", "s.rpc.no_token": "Bot token not set up in Supabase yet", "s.rpc.no_profile": "Profile not found",
+      "s.editProfile": "Profile & settings", "s.changePhoto": "Change photo", "s.removePhoto": "Remove photo",
+      "s.photoSaved": "Photo updated", "s.photoRemoved": "Photo removed", "s.photoBad": "Please choose an image file",
       "s.currency": "Base currency", "s.categories": "Categories", "s.addCategory": "+ Add a category", "s.expense": "expense", "s.income": "income",
       // modals
       "md.addTxn": "Add transaction", "md.txnPh": "e.g. Groceries", "md.txnAdded": "Transaction added", "md.needDescAmount": "Enter a description and amount",
@@ -164,6 +166,8 @@ window.Prefs = (function () {
       "s.alertsHint": "លើសថវិកា សម្រេចគោលដៅ ថ្ងៃបង់កាត និងកម្ចី (មុន 3 ថ្ងៃ) និងរបាយការណ៍ប្រចាំខែនៅថ្ងៃទី 1។",
       "s.testAlert": "ផ្ញើសារសាកល្បង", "s.sendReport": "ផ្ញើរបាយការណ៍ឥឡូវ", "s.badChat": "Chat ID ត្រូវជាលេខ ឧ. -4991807280",
       "s.rpc.sent": "បានផ្ញើទៅ Telegram ✓", "s.rpc.no_chat": "សូមបញ្ចូល Chat ID ជាមុនសិន", "s.rpc.no_token": "មិនទាន់ដាក់ Bot token ក្នុង Supabase", "s.rpc.no_profile": "រកមិនឃើញប្រវត្តិរូប",
+      "s.editProfile": "ប្រវត្តិរូប និងការកំណត់", "s.changePhoto": "ប្តូររូបថត", "s.removePhoto": "លុបរូបថត",
+      "s.photoSaved": "បានប្តូររូបថត", "s.photoRemoved": "បានលុបរូបថត", "s.photoBad": "សូមជ្រើសរើសឯកសាររូបភាព",
       "s.currency": "រូបិយប័ណ្ណគោល", "s.categories": "ប្រភេទ", "s.addCategory": "+ បន្ថែមប្រភេទ", "s.expense": "ចំណាយ", "s.income": "ចំណូល",
       "md.addTxn": "បន្ថែមប្រតិបត្តិការ", "md.txnPh": "ឧ. ទិញម្ហូប", "md.txnAdded": "បានបន្ថែមប្រតិបត្តិការ", "md.needDescAmount": "សូមបញ្ចូលការពិពណ៌នា និងចំនួនទឹកប្រាក់",
       "md.needAccountFirst": "សូមបន្ថែមគណនីជាមុនសិន", "md.addAccount": "បន្ថែមគណនី", "md.accPh": "ឧ. ABA សន្សំ", "md.type": "ប្រភេទ",

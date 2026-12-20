@@ -43,6 +43,36 @@ window.App = (function () {
     if (c === "KHR" && base === "USD") return v / r;
     return v;
   }
+  // ---------- profile photo ----------
+  function avatarSrc() {
+    if (state.profile && state.profile.avatar_url) return state.profile.avatar_url;
+    const u = window.TG && window.TG.tg && window.TG.tg.initDataUnsafe && window.TG.tg.initDataUnsafe.user;
+    return (u && u.photo_url) || null;
+  }
+  function paintAvatar(el) {
+    if (!el) return;
+    const initial = esc((state.profileName || "?").trim().charAt(0).toUpperCase());
+    const src = avatarSrc();
+    if (!src) { el.innerHTML = initial; return; }
+    el.innerHTML = `<img alt="" src="${esc(src)}">`;
+    el.firstChild.onerror = () => { el.innerHTML = initial; };
+  }
+  // centre-crop to a square and shrink, so the photo is small enough to keep on the profile row
+  function shrinkPhoto(file, size) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const s = Math.min(img.naturalWidth, img.naturalHeight);
+        const c = document.createElement("canvas"); c.width = c.height = size;
+        c.getContext("2d").drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(T("s.photoBad"))); };
+      img.src = url;
+    });
+  }
+
   // base-currency amount shown in the other currency
   const altCur = () => (state.currency === "KHR" ? "USD" : "KHR");
   function fromBase(v, cur) {
@@ -189,7 +219,7 @@ window.App = (function () {
       const h = new Date().getHours();
       $("greetHello").textContent = T(h < 12 ? "greet.morning" : h < 18 ? "greet.afternoon" : "greet.evening");
       $("greetName").textContent = state.profileName;
-      $("greetAvatar").textContent = (state.profileName || "?").trim().charAt(0).toUpperCase();
+      paintAvatar($("greetAvatar"));
     }
     if (key === "budgets") $("monthLabel").textContent = fmtMonth(state.budgetMonth, state.budgetMonth.getFullYear() !== new Date().getFullYear());
     if (r.add) { addBtn.style.display = "flex"; addBtn.onclick = () => openAdd(r.add); }
@@ -711,7 +741,13 @@ window.App = (function () {
     const link = (href, label, sub) => `<a href="${href}" class="set-row"><div class="k">${esc(label)}<small>${esc(sub)}</small></div>
       <span style="color:var(--faint)">${svg("chevron", 18, 2)}</span></a>`;
     screenEl.innerHTML = `
-      <div class="card" style="margin-top:8px">
+      <a href="#/settings" class="card profile-head" style="margin-top:8px">
+        <div class="avatar lg" id="moreAvatar"></div>
+        <div style="min-width:0;flex:1"><div style="font-weight:700;font-size:16px">${esc(state.profileName)}</div>
+          <div class="muted" style="font-size:12.5px">${esc(T("s.editProfile"))}</div></div>
+        <span style="color:var(--faint)">${svg("chevron", 18, 2)}</span>
+      </a>
+      <div class="card" style="margin-top:12px">
         ${link("#/bills", T("m.bills"), T("m.billsSub"))}
         ${link("#/debts", T("m.debts"), T("m.debtsSub"))}
         ${link("#/reports", T("m.reports"), T("m.reportsSub"))}
@@ -720,6 +756,7 @@ window.App = (function () {
       ${prefsCard()}
       <div style="margin-top:20px"><button class="btn-outline" id="signOutBtn">${esc(T("m.signOut"))}</button></div>
     `;
+    paintAvatar($("moreAvatar"));
     bindPrefs();
     $("signOutBtn").onclick = () => window.Auth.signOut();
   }
@@ -730,7 +767,15 @@ window.App = (function () {
     state.currency = profile.base_currency === "KHR" ? "KHR" : "USD";
     state.rate = Number(profile.khr_per_usd) || 4100;
     screenEl.innerHTML = `
-      <div class="card" style="margin-top:8px">
+      <div class="card profile-head" style="margin-top:8px">
+        <div class="avatar xl" id="setAvatar"></div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+          <button class="btn-ghost" id="pickPhoto">${esc(T("s.changePhoto"))}</button>
+          ${profile.avatar_url ? `<button class="btn-ghost danger-ghost" id="removePhoto">${esc(T("s.removePhoto"))}</button>` : ""}
+        </div>
+        <input type="file" id="photoInput" accept="image/*" class="hidden">
+      </div>
+      <div class="card" style="margin-top:12px">
         <div class="field"><label for="setName">${esc(T("c.name"))}</label><input id="setName" value="${esc(profile.name || "")}"></div>
         <div class="row2">
           <div class="field"><label for="setCur">${esc(T("s.currency"))}</label><select id="setCur">${curOpts(state.currency)}</select></div>
@@ -758,6 +803,22 @@ window.App = (function () {
       </div>
       <a class="add-ghost" id="addCatGhost">${esc(T("s.addCategory"))}</a>
     `;
+    paintAvatar($("setAvatar"));
+    $("pickPhoto").onclick = () => $("photoInput").click();
+    $("photoInput").onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type)) { toast(T("s.photoBad")); return; }
+      try {
+        const url = await shrinkPhoto(f, 256);
+        await window.API.updateProfile({ avatar_url: url });
+        state.profile.avatar_url = url; toast(T("s.photoSaved")); route();
+      } catch (err) { toast(err.message || T("c.couldntSave")); }
+    };
+    if ($("removePhoto")) $("removePhoto").onclick = async () => {
+      try { await window.API.updateProfile({ avatar_url: null }); state.profile.avatar_url = null; toast(T("s.photoRemoved")); route(); }
+      catch (err) { toast(err.message || T("c.couldntSave")); }
+    };
     bindPrefs();
     $("saveProfile").onclick = async () => {
       try {
