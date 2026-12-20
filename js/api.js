@@ -46,7 +46,7 @@ window.API = (function () {
     listTransactions: ({ limit = 100, from = null, to = null } = {}) => {
       let q = sb()
         .from("transactions")
-        .select("*, account:accounts(name), category:categories(name,color,kind)")
+        .select("*, account:accounts(name,currency), category:categories(name,color,kind)")
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -98,7 +98,7 @@ window.API = (function () {
       unwrap(
         sb()
           .from("transfers")
-          .select("*, from:accounts!transfers_from_account_id_fkey(name), to:accounts!transfers_to_account_id_fkey(name)")
+          .select("*, from:accounts!transfers_from_account_id_fkey(name,currency), to:accounts!transfers_to_account_id_fkey(name,currency)")
           .order("occurred_on", { ascending: false })
           .order("created_at", { ascending: false })
           .limit(limit)
@@ -114,6 +114,10 @@ window.API = (function () {
     addDebt: (d) =>
       unwrap(sb().from("debts").insert([{ ...d, user_id: uid }]).select().single()),
     deleteDebt: (id) =>
-      unwrap(sb().from("debts").delete().eq("id", id))
+      unwrap(sb().from("debts").delete().eq("id", id)),
+
+    // ---- Telegram alerts (server functions) ----
+    sendTestAlert: () => unwrap(sb().rpc("send_test_alert")),
+    sendMyReport: () => unwrap(sb().rpc("send_my_report"))
   };
 })();

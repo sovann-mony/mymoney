@@ -13,7 +13,7 @@ window.App = (function () {
 
   const now0 = new Date();
   const state = {
-    user: null, currency: "USD", profileName: "", inited: false,
+    user: null, currency: "USD", rate: 4100, profile: null, profileName: "", inited: false,
     reportRange: "month", txnFilter: "all",
     budgetMonth: new Date(now0.getFullYear(), now0.getMonth(), 1)
   };
@@ -23,15 +23,30 @@ window.App = (function () {
     String(s ?? "").replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  function money(n, signed = false) {
+  // cur = currency of the amount (defaults to the base currency)
+  function money(n, signed = false, cur) {
     const v = Number(n || 0);
-    let s;
-    try {
-      s = new Intl.NumberFormat("en-US", { style: "currency", currency: state.currency, minimumFractionDigits: 2 }).format(Math.abs(v));
-    } catch (e) { s = "$" + Math.abs(v).toFixed(2); }
+    const c = cur || state.currency;
+    const a = Math.abs(v);
+    const s = c === "KHR"
+      ? Math.round(a).toLocaleString("en-US") + " ៛"
+      : "$" + a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (signed) return (v >= 0 ? "+" : "-") + s;
     return (v < 0 ? "-" : "") + s;
   }
+  // convert an amount in currency `cur` into the base currency
+  function toBase(n, cur) {
+    const v = Number(n || 0);
+    const c = cur || "USD", base = state.currency, r = Number(state.rate) || 4100;
+    if (c === base) return v;
+    if (c === "USD" && base === "KHR") return v * r;
+    if (c === "KHR" && base === "USD") return v / r;
+    return v;
+  }
+  const tCur = (t) => (t.account && t.account.currency) || "USD";
+  const tBase = (t) => toBase(t.amount, tCur(t));
+  const accLabel = (a) => `${a.name} (${a.currency || "USD"})`;
+  const curOpts = (sel) => ["USD", "KHR"].map((c) => `<option value="${c}"${c === sel ? " selected" : ""}>${c === "KHR" ? "KHR ៛" : "USD $"}</option>`).join("");
 
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -204,9 +219,9 @@ window.App = (function () {
       .sort((a, b) => a.i.diffDays - b.i.diffDays).slice(0, 3);
     $("bellDot").classList.toggle("hidden", upcoming.length === 0);
 
-    const netWorth = accounts.reduce((s, a) => s + Number(a.balance), 0);
-    const income = txns.filter((t) => t.amount > 0).reduce((s, t) => s + Number(t.amount), 0);
-    const spending = txns.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(Number(t.amount)), 0);
+    const netWorth = accounts.reduce((s, a) => s + toBase(a.balance, a.currency), 0);
+    const income = txns.filter((t) => t.amount > 0).reduce((s, t) => s + tBase(t), 0);
+    const spending = txns.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(tBase(t)), 0);
 
     // change vs last month = this month's net flow relative to last month's closing net worth
     const flow = income - spending;
@@ -226,7 +241,7 @@ window.App = (function () {
     const daily = Array(dim).fill(0);
     txns.filter((t) => t.amount < 0).forEach((t) => {
       const d = parseInt(t.occurred_on.slice(8, 10), 10);
-      if (d >= 1 && d <= dim) daily[d - 1] += Math.abs(Number(t.amount));
+      if (d >= 1 && d <= dim) daily[d - 1] += Math.abs(tBase(t));
     });
     const maxD = Math.max(1, ...daily);
     const bw = 300 / dim;
@@ -242,7 +257,7 @@ window.App = (function () {
     // budget snapshot
     const spentByCat = {};
     txns.filter((t) => t.amount < 0 && t.category_id).forEach((t) => {
-      spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(Number(t.amount));
+      spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(tBase(t));
     });
     const topBudgets = budgets.filter((b) => Number(b.amount) > 0)
       .map((b) => ({ ...b, spent: spentByCat[b.category_id] || 0 }))
@@ -303,15 +318,15 @@ window.App = (function () {
     return `<div class="item">
       ${catIcon(t.category, t.name, inc)}
       <div class="mid"><div class="t">${esc(t.name)}</div><div class="s">${esc(parts.join(" · "))}</div></div>
-      <div class="amt ${inc ? "pos" : ""}">${money(t.amount, true)}</div>
+      <div class="amt ${inc ? "pos" : ""}">${money(t.amount, true, tCur(t))}</div>
       ${delBtn("data-del-txn", t.id)}
     </div>`;
   }
 
   async function renderAccounts() {
     const [accounts, transfers] = await Promise.all([window.API.listAccounts(), window.API.listTransfers(8)]);
-    const assets = accounts.filter((a) => a.balance >= 0).reduce((s, a) => s + Number(a.balance), 0);
-    const debt = accounts.filter((a) => a.balance < 0).reduce((s, a) => s + Math.abs(Number(a.balance)), 0);
+    const assets = accounts.filter((a) => a.balance >= 0).reduce((s, a) => s + toBase(a.balance, a.currency), 0);
+    const debt = accounts.filter((a) => a.balance < 0).reduce((s, a) => s + Math.abs(toBase(a.balance, a.currency)), 0);
 
     screenEl.innerHTML = `
       <div class="stat-grid" style="margin-bottom:8px">
@@ -323,8 +338,8 @@ window.App = (function () {
         const neg = Number(a.balance) < 0;
         return `<div class="item">
           ${accountIcon(a.type, neg)}
-          <div class="mid"><div class="t">${esc(a.name)}</div><div class="s">${esc(T("a.type." + (a.type || "bank")))}</div></div>
-          <div class="amt ${neg ? "danger" : ""}">${money(a.balance)}</div>
+          <div class="mid"><div class="t">${esc(a.name)}</div><div class="s">${esc([T("a.type." + (a.type || "bank")), a.currency || "USD", a.due_day ? T("c.dueDay", { x: a.due_day }) : ""].filter(Boolean).join(" · "))}</div></div>
+          <div class="amt ${neg ? "danger" : ""}">${money(a.balance, false, a.currency)}</div>
           ${delBtn("data-del-acc", a.id)}
         </div>`;
       }).join("")}</div>` : `<div class="empty">${esc(T("a.none"))}</div>`}
@@ -386,7 +401,7 @@ window.App = (function () {
     budgets.forEach((b) => { budgetMap[b.category_id] = Number(b.amount); });
     const spentByCat = {};
     txns.filter((t) => t.amount < 0 && t.category_id).forEach((t) => {
-      spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(Number(t.amount));
+      spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(tBase(t));
     });
 
     const totalBudget = Object.values(budgetMap).reduce((s, n) => s + n, 0);
@@ -523,14 +538,14 @@ window.App = (function () {
     const debts = await window.API.listDebts();
     screenEl.innerHTML = `
       <div class="stat-grid" style="margin-bottom:20px">
-        <div class="stat"><div class="l">${esc(T("db.owed"))}</div><div class="v danger">${money(debts.reduce((s, d) => s + Number(d.balance), 0))}</div></div>
-        <div class="stat"><div class="l">${esc(T("db.min"))}</div><div class="v">${money(debts.reduce((s, d) => s + Number(d.min_payment), 0))}</div></div>
+        <div class="stat"><div class="l">${esc(T("db.owed"))}</div><div class="v danger">${money(debts.reduce((s, d) => s + toBase(d.balance, d.currency), 0))}</div></div>
+        <div class="stat"><div class="l">${esc(T("db.min"))}</div><div class="v">${money(debts.reduce((s, d) => s + toBase(d.min_payment, d.currency), 0))}</div></div>
       </div>
       ${debts.length ? `<div class="list">${debts.map((d) => {
-        const sub = (Number(d.apr) ? T("db.apr", { x: d.apr }) : T("db.noInterest")) + (Number(d.min_payment) ? " · " + T("db.minX", { x: money(d.min_payment) }) : "");
+        const sub = (Number(d.apr) ? T("db.apr", { x: d.apr }) : T("db.noInterest")) + (Number(d.min_payment) ? " · " + T("db.minX", { x: money(d.min_payment, false, d.currency) }) : "") + (d.due_day ? " · " + T("c.dueDay", { x: d.due_day }) : "");
         return `<div class="item">${accountIcon("card", true)}
           <div class="mid"><div class="t">${esc(d.name)}</div><div class="s">${esc(sub)}</div></div>
-          <div class="amt danger">${money(d.balance)}</div>
+          <div class="amt danger">${money(d.balance, false, d.currency)}</div>
           ${delBtn("data-del-debt", d.id)}
         </div>`;
       }).join("")}</div>` : `<div class="empty">${esc(T("db.none"))}</div>`}
@@ -553,7 +568,7 @@ window.App = (function () {
     txns.filter((t) => t.occurred_on >= win.fromIso && (!win.toIso || t.occurred_on <= win.toIso) && t.amount < 0).forEach((t) => {
       const key = t.category_id || "none";
       if (!byCat[key]) byCat[key] = { name: catLabel(t.category), color: t.category ? t.category.color : "#6B7280", amt: 0 };
-      byCat[key].amt += Math.abs(Number(t.amount));
+      byCat[key].amt += Math.abs(tBase(t));
     });
     const segs = Object.values(byCat).sort((a, b) => b.amt - a.amt);
     const total = segs.reduce((s, g) => s + g.amt, 0);
@@ -578,7 +593,7 @@ window.App = (function () {
     txns.forEach((t) => {
       const mm = months.find((x) => x.key === t.occurred_on.slice(0, 7));
       if (!mm) return;
-      if (t.amount > 0) mm.inc += Number(t.amount); else mm.exp += Math.abs(Number(t.amount));
+      if (t.amount > 0) mm.inc += tBase(t); else mm.exp += Math.abs(tBase(t));
     });
     const maxV = Math.max(1, ...months.map((x) => Math.max(x.inc, x.exp)));
     const gw = 320 / months.length, base = 150, maxH = 118;
@@ -690,15 +705,32 @@ window.App = (function () {
 
   async function renderSettings() {
     const [profile, cats] = await Promise.all([window.API.getProfile(), window.API.listCategories()]);
-    state.currency = profile.base_currency || state.currency;
-    const currencies = ["USD", "KHR", "EUR", "GBP", "THB", "JPY", "SGD"];
+    state.profile = profile;
+    state.currency = profile.base_currency === "KHR" ? "KHR" : "USD";
+    state.rate = Number(profile.khr_per_usd) || 4100;
     screenEl.innerHTML = `
       <div class="card" style="margin-top:8px">
         <div class="field"><label for="setName">${esc(T("c.name"))}</label><input id="setName" value="${esc(profile.name || "")}"></div>
-        <div class="field"><label for="setCur">${esc(T("s.currency"))}</label><select id="setCur">${currencies.map((c) => `<option${c === state.currency ? " selected" : ""}>${c}</option>`).join("")}</select></div>
+        <div class="row2">
+          <div class="field"><label for="setCur">${esc(T("s.currency"))}</label><select id="setCur">${curOpts(state.currency)}</select></div>
+          <div class="field"><label for="setRate">${esc(T("s.rate"))}</label><input id="setRate" type="number" min="1" step="1" inputmode="numeric" value="${state.rate}"></div>
+        </div>
+        <p class="muted" style="font-size:12px;margin:-6px 0 12px">${esc(T("s.rateHint"))}</p>
         <button class="btn-primary" id="saveProfile">${esc(T("c.save"))}</button>
       </div>
       ${prefsCard()}
+      <div class="section-label">${esc(T("s.alerts"))}</div>
+      <div class="card">
+        <label class="set-row" style="cursor:pointer"><div class="k">${esc(T("s.alertsOn"))}</div>
+          <input type="checkbox" id="setAlerts" ${profile.alerts_enabled ? "checked" : ""} style="width:20px;height:20px;accent-color:var(--accent)"></label>
+        <div class="field" style="margin-top:10px"><label for="setChat">${esc(T("s.chatId"))}</label><input id="setChat" inputmode="numeric" placeholder="-100…" value="${esc(profile.telegram_chat_id || "")}"></div>
+        <p class="muted" style="font-size:12px;margin:-6px 0 12px">${esc(T("s.alertsHint"))}</p>
+        <button class="btn-primary" id="saveAlerts">${esc(T("c.save"))}</button>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn-ghost" id="testAlert" style="flex:1">${esc(T("s.testAlert"))}</button>
+          <button class="btn-ghost" id="sendReport" style="flex:1">${esc(T("s.sendReport"))}</button>
+        </div>
+      </div>
       <div class="section-label">${esc(T("s.categories"))}</div>
       <div class="card">
         ${cats.map((c) => `<div class="set-row"><div class="k"><span class="dot" style="background:${c.color}"></span>${esc(catLabel(c))} <small>${esc(T(c.kind === "income" ? "s.income" : "s.expense"))}</small></div></div>`).join("")}
@@ -710,11 +742,31 @@ window.App = (function () {
       try {
         const name = $("setName").value.trim();
         const cur = $("setCur").value;
-        await window.API.updateProfile({ name, base_currency: cur });
-        state.currency = cur; state.profileName = name || state.profileName;
+        const rate = parseFloat($("setRate").value);
+        if (!(rate > 0)) { toast(T("s.needRate")); return; }
+        await window.API.updateProfile({ name, base_currency: cur, khr_per_usd: rate });
+        state.currency = cur; state.rate = rate; state.profileName = name || state.profileName;
         toast(T("c.saved"));
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
+    $("saveAlerts").onclick = async () => {
+      try {
+        const chat = $("setChat").value.trim();
+        if (chat && !/^-?\d+$/.test(chat)) { toast(T("s.badChat")); return; }
+        await window.API.updateProfile({ telegram_chat_id: chat || null, alerts_enabled: $("setAlerts").checked, alert_lang: Prefs.lang });
+        toast(T("c.saved"));
+      } catch (e) { toast(e.message || T("c.couldntSave")); }
+    };
+    const rpcBtn = (id, fn) => $(id).onclick = async () => {
+      const b = $(id); b.disabled = true;
+      try {
+        const r = await fn();
+        toast(T("s.rpc." + (r || "sent")));
+      } catch (e) { toast(e.message || T("c.couldntSave")); }
+      finally { b.disabled = false; }
+    };
+    rpcBtn("testAlert", window.API.sendTestAlert);
+    rpcBtn("sendReport", window.API.sendMyReport);
     $("addCatGhost").onclick = modalCategory;
   }
 
@@ -736,7 +788,7 @@ window.App = (function () {
       ${fieldRow("txnName", T("c.description"), "text", "", `placeholder="${esc(T("md.txnPh"))}"`)}
       ${fieldRow("txnAmount", T("c.amount"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
       <div class="row2">
-        <div class="field"><label for="txnAcc">${esc(T("c.account"))}</label><select id="txnAcc">${optionList(accounts, "id", (a) => a.name)}</select></div>
+        <div class="field"><label for="txnAcc">${esc(T("c.account"))}</label><select id="txnAcc">${optionList(accounts, "id", accLabel)}</select></div>
         <div class="field"><label for="txnCat">${esc(T("c.category"))}</label><select id="txnCat">${optionList(expenseFirst, "id", catLabel)}</select></div>
       </div>
       ${fieldRow("txnDate", T("c.date"), "date", isoDay(new Date()))}
@@ -770,15 +822,25 @@ window.App = (function () {
       ${fieldRow("accName", T("c.name"), "text", "", `placeholder="${esc(T("md.accPh"))}"`)}
       <div class="field"><label for="accType">${esc(T("md.type"))}</label><select id="accType">
         ${["bank", "card", "cash", "ewallet"].map((k) => `<option value="${k}">${esc(T("a.type." + k))}</option>`).join("")}</select></div>
-      ${fieldRow("accBal", T("md.currentBalance"), "number", "", 'step="0.01" inputmode="decimal" placeholder="0.00"')}
+      <div class="row2">
+        <div class="field"><label for="accCur">${esc(T("c.currency"))}</label><select id="accCur">${curOpts(state.currency)}</select></div>
+        ${fieldRow("accBal", T("md.currentBalance"), "number", "", 'step="0.01" inputmode="decimal" placeholder="0.00"')}
+      </div>
+      <div id="accDueWrap" class="hidden">${fieldRow("accDue", T("c.dueDayLabel"), "number", "", 'min="1" max="31" inputmode="numeric" placeholder="15"')}
+        <p class="muted" style="font-size:12px;margin:-6px 0 12px">${esc(T("md.cardNegHint"))}</p></div>
       ${modalActions()}
     `);
+    const syncDue = () => $("accDueWrap").classList.toggle("hidden", $("accType").value !== "card");
+    $("accType").onchange = syncDue; syncDue();
     $("mCancel").onclick = closeModal;
     $("mSave").onclick = async () => {
       const name = $("accName").value.trim();
       if (!name) { toast(T("md.needName")); return; }
+      const type = $("accType").value;
+      const due = parseInt($("accDue").value, 10);
       try {
-        await window.API.addAccount({ name, type: $("accType").value, opening_balance: parseFloat($("accBal").value) || 0 });
+        await window.API.addAccount({ name, type, currency: $("accCur").value, opening_balance: parseFloat($("accBal").value) || 0,
+          due_day: type === "card" && due >= 1 && due <= 31 ? due : null });
         closeModal(); toast(T("md.accAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
@@ -879,7 +941,9 @@ window.App = (function () {
       <h3>${esc(T("db.addTitle"))}</h3>
       ${fieldRow("debtName", T("c.name"), "text", "", `placeholder="${esc(T("db.namePh"))}"`)}
       <div class="row2">${fieldRow("debtBal", T("db.balance"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("debtApr", T("db.aprLabel"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0"')}</div>
-      ${fieldRow("debtMin", T("db.minLabel"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
+      <div class="row2">${fieldRow("debtMin", T("db.minLabel"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
+        <div class="field"><label for="debtCur">${esc(T("c.currency"))}</label><select id="debtCur">${curOpts(state.currency)}</select></div></div>
+      ${fieldRow("debtDue", T("c.dueDayLabel"), "number", "", 'min="1" max="31" inputmode="numeric" placeholder="25"')}
       ${modalActions()}
     `);
     $("mCancel").onclick = closeModal;
@@ -887,7 +951,9 @@ window.App = (function () {
       const name = $("debtName").value.trim();
       if (!name) { toast(T("md.needName")); return; }
       try {
-        await window.API.addDebt({ name, balance: parseFloat($("debtBal").value) || 0, apr: parseFloat($("debtApr").value) || 0, min_payment: parseFloat($("debtMin").value) || 0 });
+        const due = parseInt($("debtDue").value, 10);
+        await window.API.addDebt({ name, balance: parseFloat($("debtBal").value) || 0, apr: parseFloat($("debtApr").value) || 0, min_payment: parseFloat($("debtMin").value) || 0,
+          currency: $("debtCur").value, due_day: due >= 1 && due <= 31 ? due : null });
         closeModal(); toast(T("db.added")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
@@ -953,7 +1019,7 @@ window.App = (function () {
     return `<div class="item">
       <div class="ic" style="background:var(--accent-soft);color:var(--accent)">${svg("transfer")}</div>
       <div class="mid"><div class="t">${esc(t.from ? t.from.name : "—")} → ${esc(t.to ? t.to.name : "—")}</div><div class="s">${esc(T("a.transferLabel"))} · ${esc(fmtDate(t.occurred_on))}</div></div>
-      <div class="amt">${money(t.amount)}</div>
+      <div class="amt">${money(t.amount, false, t.from && t.from.currency)}${t.to_amount && t.to && t.from && t.to.currency !== t.from.currency ? `<div class="muted" style="font-size:11.5px;font-weight:500">→ ${money(t.to_amount, false, t.to.currency)}</div>` : ""}</div>
       ${delBtn("data-del-transfer", t.id)}
     </div>`;
   }
@@ -964,15 +1030,35 @@ window.App = (function () {
     openModal(`
       <h3>${esc(T("md.transferTitle"))}</h3>
       <div class="row2">
-        <div class="field"><label for="trFrom">${esc(T("md.from"))}</label><select id="trFrom">${optionList(accounts, "id", (a) => a.name)}</select></div>
-        <div class="field"><label for="trTo">${esc(T("md.to"))}</label><select id="trTo">${optionList(accounts, "id", (a) => a.name)}</select></div>
+        <div class="field"><label for="trFrom">${esc(T("md.from"))}</label><select id="trFrom">${optionList(accounts, "id", accLabel)}</select></div>
+        <div class="field"><label for="trTo">${esc(T("md.to"))}</label><select id="trTo">${optionList(accounts, "id", accLabel)}</select></div>
       </div>
       ${fieldRow("trAmt", T("c.amount"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
+      <div id="trFxWrap" class="hidden">${fieldRow("trToAmt", T("md.received"), "number", "", 'step="0.01" min="0" inputmode="decimal"')}
+        <p class="muted" id="trFxHint" style="font-size:12px;margin:-6px 0 12px"></p></div>
       ${fieldRow("trDate", T("c.date"), "date", isoDay(new Date()))}
       ${modalActions("a.transfer")}
     `);
     const toSel = $("trTo");
     if (toSel.options.length > 1) toSel.selectedIndex = 1;
+    const curOf = (id) => (accounts.find((a) => a.id === id) || {}).currency || "USD";
+    let toEdited = false;
+    const fx = () => {
+      const fc = curOf($("trFrom").value), tc = curOf($("trTo").value);
+      const cross = fc !== tc;
+      $("trFxWrap").classList.toggle("hidden", !cross);
+      if (!cross) return;
+      const r = Number(state.rate) || 4100;
+      $("trFxHint").textContent = T("md.fxHint", { r: r.toLocaleString("en-US") });
+      $("trToAmt").previousElementSibling.textContent = T("md.received") + " (" + tc + ")";
+      const amt = parseFloat($("trAmt").value);
+      if (!toEdited && amt > 0) $("trToAmt").value = fc === "USD" ? Math.round(amt * r) : (amt / r).toFixed(2);
+    };
+    $("trFrom").onchange = () => { toEdited = false; fx(); };
+    $("trTo").onchange = () => { toEdited = false; fx(); };
+    $("trAmt").oninput = fx;
+    $("trToAmt").oninput = () => { toEdited = true; };
+    fx();
     $("mCancel").onclick = closeModal;
     $("mSave").onclick = async () => {
       const from = $("trFrom").value, to = $("trTo").value;
@@ -980,7 +1066,10 @@ window.App = (function () {
       if (from === to) { toast(T("md.differentAccounts")); return; }
       if (!(amt > 0)) { toast(T("md.needAmount")); return; }
       try {
-        await window.API.addTransfer({ from_account_id: from, to_account_id: to, amount: amt, occurred_on: $("trDate").value });
+        const cross = curOf(from) !== curOf(to);
+        const toAmt = parseFloat($("trToAmt").value);
+        if (cross && !(toAmt > 0)) { toast(T("md.needAmount")); return; }
+        await window.API.addTransfer({ from_account_id: from, to_account_id: to, amount: amt, to_amount: cross ? toAmt : null, occurred_on: $("trDate").value });
         closeModal(); toast(T("md.transferAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
@@ -1041,14 +1130,21 @@ window.App = (function () {
     try {
       const profile = await window.API.getProfile();
       if (profile) {
-        state.currency = profile.base_currency || window.APP_CONFIG.DEFAULT_CURRENCY || "USD";
+        state.profile = profile;
+        state.currency = profile.base_currency === "KHR" ? "KHR" : "USD";
+        state.rate = Number(profile.khr_per_usd) || 4100;
+        // keep Telegram alert language in step with the app language
+        if (profile.alert_lang !== Prefs.lang) window.API.updateProfile({ alert_lang: Prefs.lang }).catch(() => {});
         if (profile.name) state.profileName = profile.name;
       }
     } catch (e) { /* profile may not exist yet */ }
 
     if (!state.inited) {
       state.inited = true;
-      window.Prefs.onChange(() => { if (!$("app").classList.contains("hidden")) route(); });
+      window.Prefs.onChange(() => {
+        if (state.profile && state.profile.alert_lang !== Prefs.lang) { state.profile.alert_lang = Prefs.lang; window.API.updateProfile({ alert_lang: Prefs.lang }).catch(() => {}); }
+        if (!$("app").classList.contains("hidden")) route();
+      });
       window.onhashchange = route;
     }
     if (!location.hash) location.hash = "#/dashboard";
