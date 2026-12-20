@@ -33,6 +33,8 @@ window.API = (function () {
       unwrap(sb().from("account_balances").select("*").order("created_at")),
     addAccount: (a) =>
       unwrap(sb().from("accounts").insert([{ ...a, user_id: uid }]).select().single()),
+    updateAccount: (id, patch) =>
+      unwrap(sb().from("accounts").update(patch).eq("id", id).select().single()),
     deleteAccount: (id) =>
       unwrap(sb().from("accounts").delete().eq("id", id)),
 
@@ -56,6 +58,8 @@ window.API = (function () {
     },
     addTransaction: (t) =>
       unwrap(sb().from("transactions").insert([{ ...t, user_id: uid }]).select().single()),
+    updateTransaction: (id, patch) =>
+      unwrap(sb().from("transactions").update(patch).eq("id", id).select().single()),
     deleteTransaction: (id) =>
       unwrap(sb().from("transactions").delete().eq("id", id)),
 
@@ -113,6 +117,8 @@ window.API = (function () {
       unwrap(sb().from("debts").select("*").order("created_at")),
     addDebt: (d) =>
       unwrap(sb().from("debts").insert([{ ...d, user_id: uid }]).select().single()),
+    updateDebt: (id, patch) =>
+      unwrap(sb().from("debts").update(patch).eq("id", id).select().single()),
     deleteDebt: (id) =>
       unwrap(sb().from("debts").delete().eq("id", id)),
 

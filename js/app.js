@@ -178,6 +178,20 @@ window.App = (function () {
   function closeModal() { modalRoot.classList.add("hidden"); modalEl.innerHTML = ""; }
   $("modalBackdrop").addEventListener("click", closeModal);
 
+  // records shown on screen, so a tap can open them for editing
+  const REC = new Map();
+  const editAttr = (kind, r) => { REC.set(kind + ":" + r.id, r); return ` data-edit="${kind}:${esc(r.id)}"`; };
+  const isRec = (x) => x && typeof x === "object" && x.id && !(x instanceof Event);
+  screenEl.addEventListener("click", (ev) => {
+    if (ev.target.closest("button, a, input, select")) return;
+    const el = ev.target.closest("[data-edit]");
+    if (!el) return;
+    const key = el.getAttribute("data-edit"), rec = REC.get(key);
+    if (!rec) return;
+    const kind = key.split(":")[0];
+    ({ txn: modalTransaction, acc: modalAccount, goal: modalGoal, bill: modalBill, debt: modalDebt })[kind](rec);
+  });
+
   function optionList(items, valueKey, labelFn, selected) {
     return items.map((i) => `<option value="${esc(i[valueKey])}"${i[valueKey] === selected ? " selected" : ""}>${esc(labelFn(i))}</option>`).join("");
   }
@@ -364,7 +378,7 @@ window.App = (function () {
     const inc = Number(t.amount) >= 0;
     const parts = [catLabel(t.category), t.account ? t.account.name : T("c.none")];
     if (withDate) parts.push(fmtDate(t.occurred_on));
-    return `<div class="item">
+    return `<div class="item"${editAttr("txn", t)}>
       ${catIcon(t.category, t.name, inc)}
       <div class="mid"><div class="t">${esc(t.name)}</div><div class="s">${esc(parts.join(" · "))}</div></div>
       <div class="amt ${inc ? "pos" : ""}">${money(t.amount, true, tCur(t))}</div>
@@ -387,7 +401,7 @@ window.App = (function () {
       <div class="section-label">${esc(T("a.yours"))}</div>
       ${accounts.length ? `<div class="list">${accounts.map((a) => {
         const neg = Number(a.balance) < 0;
-        return `<div class="item">
+        return `<div class="item"${editAttr("acc", a)}>
           ${accountIcon(a.type, neg)}
           <div class="mid"><div class="t">${esc(a.name)}</div><div class="s">${esc([T("a.type." + (a.type || "bank")), a.currency || "USD", a.due_day ? T("c.dueDay", { x: a.due_day }) : ""].filter(Boolean).join(" · "))}</div></div>
           <div class="amt ${neg ? "danger" : ""}">${money(a.balance, false, a.currency)}</div>
@@ -524,7 +538,7 @@ window.App = (function () {
       const color = g.color || "#3D5AF1";
       const [cls, label] = goalPace(g);
       const by = g.target_date ? " · " + T("g.by", { x: fmtDate(g.target_date, "msy") }) : "";
-      return `<div class="card goal-card">
+      return `<div class="card goal-card"${editAttr("goal", g)}>
         <svg class="ring" width="78" height="78" viewBox="0 0 84 84" aria-hidden="true">
           <circle cx="42" cy="42" r="34" fill="none" style="stroke:var(--track)" stroke-width="9"/>
           <circle cx="42" cy="42" r="34" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - p)).toFixed(1)}" transform="rotate(-90 42 42)"/>
@@ -559,7 +573,7 @@ window.App = (function () {
         <div class="stat"><div class="l">${esc(T("bl.due7"))}</div><div class="v ${dueCount ? "danger" : ""}">${dueCount}</div></div>
       </div>
       ${bills.length ? `<div class="list">${info.map(({ b, i }) => `
-        <div class="item"><div class="ic" style="background:var(--accent-soft);color:var(--accent)">${svg("calendar")}</div>
+        <div class="item"${editAttr("bill", b)}><div class="ic" style="background:var(--accent-soft);color:var(--accent)">${svg("calendar")}</div>
           <div class="mid"><div class="t">${esc(b.name)}</div><div class="s">${esc(T("bl.due", { x: i.dueLabel }))} · <span class="badge ${i.cls}">${esc(i.status)}</span></div>
             <button class="link" data-toggle-auto="${esc(b.id)}" style="font-size:12px;padding:4px 0 0">${esc(T(b.auto_post ? "bl.autoOn" : "bl.autoOff"))}</button></div>
           <div class="amt">${money(b.amount)}</div>
@@ -594,7 +608,7 @@ window.App = (function () {
       </div>
       ${debts.length ? `<div class="list">${debts.map((d) => {
         const sub = (Number(d.apr) ? T("db.apr", { x: d.apr }) : T("db.noInterest")) + (Number(d.min_payment) ? " · " + T("db.minX", { x: money(d.min_payment, false, d.currency) }) : "") + (d.due_day ? " · " + T("c.dueDay", { x: d.due_day }) : "");
-        return `<div class="item">${accountIcon("card", true)}
+        return `<div class="item"${editAttr("debt", d)}>${accountIcon("card", true)}
           <div class="mid"><div class="t">${esc(d.name)}</div><div class="s">${esc(sub)}</div></div>
           <div class="amt danger">${money(d.balance, false, d.currency)}</div>
           ${delBtn("data-del-debt", d.id)}
@@ -856,25 +870,26 @@ window.App = (function () {
   // MODALS (create / edit)
   // ========================================================
 
-  async function modalTransaction() {
+  async function modalTransaction(rec) {
+    const e = isRec(rec) ? rec : null;
     const [accounts, cats] = await Promise.all([window.API.listAccounts(), window.API.listCategories()]);
     if (!accounts.length) { toast(T("md.needAccountFirst")); location.hash = "#/accounts"; return; }
-    let kind = "expense";
+    let kind = e && Number(e.amount) > 0 ? "income" : "expense";
     const expenseFirst = cats.filter((c) => c.kind === "expense").concat(cats.filter((c) => c.kind !== "expense"));
     openModal(`
-      <h3>${esc(T("md.addTxn"))}</h3>
+      <h3>${esc(T(e ? "md.editTxn" : "md.addTxn"))}</h3>
       <div class="seg" id="txnSeg">
-        <button type="button" data-k="expense" class="on">${esc(T("t.expense"))}</button>
-        <button type="button" data-k="income">${esc(T("t.income"))}</button>
+        <button type="button" data-k="expense" class="${kind === "expense" ? "on" : ""}">${esc(T("t.expense"))}</button>
+        <button type="button" data-k="income" class="${kind === "income" ? "on" : ""}">${esc(T("t.income"))}</button>
       </div>
-      ${fieldRow("txnName", T("c.description"), "text", "", `placeholder="${esc(T("md.txnPh"))}"`)}
-      ${fieldRow("txnAmount", T("c.amount"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
+      ${fieldRow("txnName", T("c.description"), "text", e ? e.name : "", `placeholder="${esc(T("md.txnPh"))}"`)}
+      ${fieldRow("txnAmount", T("c.amount"), "number", e ? Math.abs(Number(e.amount)) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
       <div class="row2">
-        <div class="field"><label for="txnAcc">${esc(T("c.account"))}</label><select id="txnAcc">${optionList(accounts, "id", accLabel)}</select></div>
-        <div class="field"><label for="txnCat">${esc(T("c.category"))}</label><select id="txnCat">${optionList(expenseFirst, "id", catLabel)}</select></div>
+        <div class="field"><label for="txnAcc">${esc(T("c.account"))}</label><select id="txnAcc">${optionList(accounts, "id", accLabel, e && e.account_id)}</select></div>
+        <div class="field"><label for="txnCat">${esc(T("c.category"))}</label><select id="txnCat"><option value="">—</option>${optionList(expenseFirst, "id", catLabel, e ? e.category_id : expenseFirst[0] && expenseFirst[0].id)}</select></div>
       </div>
-      ${fieldRow("txnDate", T("c.date"), "date", isoDay(new Date()))}
-      ${modalActions()}
+      ${fieldRow("txnDate", T("c.date"), "date", e ? e.occurred_on : isoDay(new Date()))}
+      ${modalActions(e ? "c.save" : "c.add")}
     `);
     const seg = $("txnSeg");
     seg.querySelectorAll("button").forEach((b) => b.onclick = () => {
@@ -889,28 +904,31 @@ window.App = (function () {
       const amtRaw = parseFloat($("txnAmount").value);
       if (!name || !(amtRaw > 0)) { toast(T("md.needDescAmount")); return; }
       try {
-        await window.API.addTransaction({
+        const row = {
           name, amount: kind === "income" ? Math.abs(amtRaw) : -Math.abs(amtRaw),
-          account_id: $("txnAcc").value, category_id: $("txnCat").value, occurred_on: $("txnDate").value
-        });
-        closeModal(); toast(T("md.txnAdded")); route();
+          account_id: $("txnAcc").value, category_id: $("txnCat").value || null, occurred_on: $("txnDate").value
+        };
+        if (e) await window.API.updateTransaction(e.id, row); else await window.API.addTransaction(row);
+        closeModal(); toast(T(e ? "c.saved" : "md.txnAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
   }
 
-  function modalAccount() {
+  function modalAccount(rec) {
+    const e = isRec(rec) ? rec : null;
     openModal(`
-      <h3>${esc(T("md.addAccount"))}</h3>
-      ${fieldRow("accName", T("c.name"), "text", "", `placeholder="${esc(T("md.accPh"))}"`)}
+      <h3>${esc(T(e ? "md.editAccount" : "md.addAccount"))}</h3>
+      ${fieldRow("accName", T("c.name"), "text", e ? e.name : "", `placeholder="${esc(T("md.accPh"))}"`)}
       <div class="field"><label for="accType">${esc(T("md.type"))}</label><select id="accType">
-        ${["bank", "card", "cash", "ewallet"].map((k) => `<option value="${k}">${esc(T("a.type." + k))}</option>`).join("")}</select></div>
+        ${["bank", "card", "cash", "ewallet"].map((k) => `<option value="${k}"${e && e.type === k ? " selected" : ""}>${esc(T("a.type." + k))}</option>`).join("")}</select></div>
       <div class="row2">
-        <div class="field"><label for="accCur">${esc(T("c.currency"))}</label><select id="accCur">${curOpts(state.currency)}</select></div>
-        ${fieldRow("accBal", T("md.currentBalance"), "number", "", 'step="0.01" inputmode="decimal" placeholder="0.00"')}
+        <div class="field"><label for="accCur">${esc(T("c.currency"))}</label><select id="accCur">${curOpts(e ? (e.currency || "USD") : state.currency)}</select></div>
+        ${fieldRow("accBal", T(e ? "md.openingBalance" : "md.currentBalance"), "number", e ? Number(e.opening_balance || 0) : "", 'step="0.01" inputmode="decimal" placeholder="0.00"')}
       </div>
-      <div id="accDueWrap" class="hidden">${fieldRow("accDue", T("c.dueDayLabel"), "number", "", 'min="1" max="31" inputmode="numeric" placeholder="15"')}
+      ${e ? `<p class="muted" style="font-size:12px;margin:-6px 0 12px">${esc(T("md.openingHint", { x: money(e.balance, false, e.currency) }))}</p>` : ""}
+      <div id="accDueWrap" class="hidden">${fieldRow("accDue", T("c.dueDayLabel"), "number", e && e.due_day ? e.due_day : "", 'min="1" max="31" inputmode="numeric" placeholder="15"')}
         <p class="muted" style="font-size:12px;margin:-6px 0 12px">${esc(T("md.cardNegHint"))}</p></div>
-      ${modalActions()}
+      ${modalActions(e ? "c.save" : "c.add")}
     `);
     const syncDue = () => $("accDueWrap").classList.toggle("hidden", $("accType").value !== "card");
     $("accType").onchange = syncDue; syncDue();
@@ -921,20 +939,22 @@ window.App = (function () {
       const type = $("accType").value;
       const due = parseInt($("accDue").value, 10);
       try {
-        await window.API.addAccount({ name, type, currency: $("accCur").value, opening_balance: parseFloat($("accBal").value) || 0,
-          due_day: type === "card" && due >= 1 && due <= 31 ? due : null });
-        closeModal(); toast(T("md.accAdded")); route();
+        const row = { name, type, currency: $("accCur").value, opening_balance: parseFloat($("accBal").value) || 0,
+          due_day: type === "card" && due >= 1 && due <= 31 ? due : null };
+        if (e) await window.API.updateAccount(e.id, row); else await window.API.addAccount(row);
+        closeModal(); toast(T(e ? "c.saved" : "md.accAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
   }
 
-  function modalGoal() {
+  function modalGoal(rec) {
+    const e = isRec(rec) ? rec : null;
     openModal(`
-      <h3>${esc(T("g.new"))}</h3>
-      ${fieldRow("goalName", T("g.name"), "text", "", `placeholder="${esc(T("g.namePh"))}"`)}
-      <div class="row2">${fieldRow("goalTarget", T("g.target"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("goalSaved", T("g.savedSoFar"), "number", "0", 'step="0.01" min="0" inputmode="decimal"')}</div>
-      ${fieldRow("goalDate", T("g.targetDate"), "date")}
-      ${modalActions()}
+      <h3>${esc(T(e ? "g.edit" : "g.new"))}</h3>
+      ${fieldRow("goalName", T("g.name"), "text", e ? e.name : "", `placeholder="${esc(T("g.namePh"))}"`)}
+      <div class="row2">${fieldRow("goalTarget", T("g.target"), "number", e ? Number(e.target_amount) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("goalSaved", T("g.savedSoFar"), "number", e ? Number(e.saved_amount) : "0", 'step="0.01" min="0" inputmode="decimal"')}</div>
+      ${fieldRow("goalDate", T("g.targetDate"), "date", e && e.target_date ? e.target_date : "")}
+      ${modalActions(e ? "c.save" : "c.add")}
     `);
     $("mCancel").onclick = closeModal;
     $("mSave").onclick = async () => {
@@ -942,8 +962,9 @@ window.App = (function () {
       const target = parseFloat($("goalTarget").value);
       if (!name || !(target > 0)) { toast(T("g.needNameTarget")); return; }
       try {
-        await window.API.addGoal({ name, target_amount: target, saved_amount: parseFloat($("goalSaved").value) || 0, target_date: $("goalDate").value || null });
-        closeModal(); toast(T("g.goalAdded")); route();
+        const row = { name, target_amount: target, saved_amount: parseFloat($("goalSaved").value) || 0, target_date: $("goalDate").value || null };
+        if (e) await window.API.updateGoal(e.id, row); else await window.API.addGoal(row);
+        closeModal(); toast(T(e ? "c.saved" : "g.goalAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
   }
@@ -983,22 +1004,23 @@ window.App = (function () {
     };
   }
 
-  async function modalBill() {
+  async function modalBill(rec) {
+    const e = isRec(rec) ? rec : null;
     const [accounts, cats] = await Promise.all([window.API.listAccounts(), window.API.listCategories()]);
     const expenseCats = cats.filter((c) => c.kind === "expense");
     openModal(`
-      <h3>${esc(T("bl.addTitle"))}</h3>
-      ${fieldRow("billName", T("c.name"), "text", "", `placeholder="${esc(T("bl.namePh"))}"`)}
-      <div class="row2">${fieldRow("billAmt", T("c.amount"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("billDay", T("bl.dueDay"), "number", "", 'min="1" max="31" inputmode="numeric" placeholder="19"')}</div>
+      <h3>${esc(T(e ? "bl.editTitle" : "bl.addTitle"))}</h3>
+      ${fieldRow("billName", T("c.name"), "text", e ? e.name : "", `placeholder="${esc(T("bl.namePh"))}"`)}
+      <div class="row2">${fieldRow("billAmt", T("c.amount"), "number", e ? Number(e.amount) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("billDay", T("bl.dueDay"), "number", e && e.due_day ? e.due_day : "", 'min="1" max="31" inputmode="numeric" placeholder="19"')}</div>
       <div class="row2">
-        <div class="field"><label for="billAcc">${esc(T("bl.payFrom"))}</label><select id="billAcc"><option value="">—</option>${optionList(accounts, "id", (a) => a.name)}</select></div>
-        <div class="field"><label for="billCat">${esc(T("c.category"))}</label><select id="billCat"><option value="">—</option>${optionList(expenseCats, "id", catLabel)}</select></div>
+        <div class="field"><label for="billAcc">${esc(T("bl.payFrom"))}</label><select id="billAcc"><option value="">—</option>${optionList(accounts, "id", accLabel, e && e.account_id)}</select></div>
+        <div class="field"><label for="billCat">${esc(T("c.category"))}</label><select id="billCat"><option value="">—</option>${optionList(expenseCats, "id", catLabel, e && e.category_id)}</select></div>
       </div>
       <label for="billAuto" style="display:flex;align-items:center;gap:10px;margin:2px 0 16px;font-size:14px;cursor:pointer">
-        <input type="checkbox" id="billAuto" style="width:18px;height:18px;accent-color:var(--accent)">
+        <input type="checkbox" id="billAuto" ${e && e.auto_post ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--accent)">
         <span>${esc(T("bl.autoLabel"))}<br><span class="muted" style="font-size:12px">${esc(T("bl.autoHint"))}</span></span>
       </label>
-      ${modalActions()}
+      ${modalActions(e ? "c.save" : "c.add")}
     `);
     $("mCancel").onclick = closeModal;
     $("mSave").onclick = async () => {
@@ -1009,24 +1031,26 @@ window.App = (function () {
       const autoPost = $("billAuto").checked;
       if (autoPost && !accountId) { toast(T("bl.pickAccount")); return; }
       try {
-        await window.API.addBill({
+        const row = {
           name, amount: amt, due_day: parseInt($("billDay").value) || null,
           account_id: accountId, category_id: $("billCat").value || null, auto_post: autoPost
-        });
-        closeModal(); toast(T("bl.billAdded")); route();
+        };
+        if (e) await window.API.updateBill(e.id, row); else await window.API.addBill(row);
+        closeModal(); toast(T(e ? "c.saved" : "bl.billAdded")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
   }
 
-  function modalDebt() {
+  function modalDebt(rec) {
+    const e = isRec(rec) ? rec : null;
     openModal(`
-      <h3>${esc(T("db.addTitle"))}</h3>
-      ${fieldRow("debtName", T("c.name"), "text", "", `placeholder="${esc(T("db.namePh"))}"`)}
-      <div class="row2">${fieldRow("debtBal", T("db.balance"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("debtApr", T("db.aprLabel"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0"')}</div>
-      <div class="row2">${fieldRow("debtMin", T("db.minLabel"), "number", "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
-        <div class="field"><label for="debtCur">${esc(T("c.currency"))}</label><select id="debtCur">${curOpts(state.currency)}</select></div></div>
-      ${fieldRow("debtDue", T("c.dueDayLabel"), "number", "", 'min="1" max="31" inputmode="numeric" placeholder="25"')}
-      ${modalActions()}
+      <h3>${esc(T(e ? "db.editTitle" : "db.addTitle"))}</h3>
+      ${fieldRow("debtName", T("c.name"), "text", e ? e.name : "", `placeholder="${esc(T("db.namePh"))}"`)}
+      <div class="row2">${fieldRow("debtBal", T("db.balance"), "number", e ? Number(e.balance) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}${fieldRow("debtApr", T("db.aprLabel"), "number", e ? Number(e.apr || 0) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0"')}</div>
+      <div class="row2">${fieldRow("debtMin", T("db.minLabel"), "number", e ? Number(e.min_payment || 0) : "", 'step="0.01" min="0" inputmode="decimal" placeholder="0.00"')}
+        <div class="field"><label for="debtCur">${esc(T("c.currency"))}</label><select id="debtCur">${curOpts(e ? (e.currency || "USD") : state.currency)}</select></div></div>
+      ${fieldRow("debtDue", T("c.dueDayLabel"), "number", e && e.due_day ? e.due_day : "", 'min="1" max="31" inputmode="numeric" placeholder="25"')}
+      ${modalActions(e ? "c.save" : "c.add")}
     `);
     $("mCancel").onclick = closeModal;
     $("mSave").onclick = async () => {
@@ -1034,9 +1058,10 @@ window.App = (function () {
       if (!name) { toast(T("md.needName")); return; }
       try {
         const due = parseInt($("debtDue").value, 10);
-        await window.API.addDebt({ name, balance: parseFloat($("debtBal").value) || 0, apr: parseFloat($("debtApr").value) || 0, min_payment: parseFloat($("debtMin").value) || 0,
-          currency: $("debtCur").value, due_day: due >= 1 && due <= 31 ? due : null });
-        closeModal(); toast(T("db.added")); route();
+        const row = { name, balance: parseFloat($("debtBal").value) || 0, apr: parseFloat($("debtApr").value) || 0, min_payment: parseFloat($("debtMin").value) || 0,
+          currency: $("debtCur").value, due_day: due >= 1 && due <= 31 ? due : null };
+        if (e) await window.API.updateDebt(e.id, row); else await window.API.addDebt(row);
+        closeModal(); toast(T(e ? "c.saved" : "db.added")); route();
       } catch (e) { toast(e.message || T("c.couldntSave")); }
     };
   }
