@@ -46,6 +46,28 @@ mymoney-app/
    **Auto-post: on** as a transaction once its due date arrives. Turn auto-post
    on per bill in the app (it needs a "Pay from" account).
 
+#### USD + KHR accounts and Telegram alerts
+Run these after `auto_post.sql`:
+1. SQL Editor → paste `db/alerts_multicurrency.sql` → **Run**. This adds:
+   - a currency (USD/KHR) on accounts and debts
+   - payment due days for credit cards and loans
+   - a KHR-per-USD rate, 4,100 by default, which you can change in **Settings**
+   - the alert engine
+2. Create a bot with **@BotFather** and add it to your Telegram group.
+3. Store the bot token in Supabase: **Project Settings → Vault → Add new secret**.
+   Name it exactly `telegram_bot_token` and paste the token as the value. The token
+   stays on the server and is never put in the app's code.
+4. In the app: **More → Settings → Telegram alerts**. Enter the group chat ID
+   (it starts with `-`), switch alerts on, click **Save**, then click **Send test alert**.
+
+What gets sent to the group:
+- **Over budget**, plus a heads-up at 90% of a budget. Sent right away.
+- **Goal reached**. Sent right away.
+- **Card, loan and bill due dates**, 3 days before and on the day. Sent daily at 08:00 Cambodia time.
+- **Monthly report** on the 1st at 08:30: income, spending, top categories, budgets, goals and net worth.
+
+Alerts are written in the app's current language (English or Khmer).
+
 ### 3. Turn on email sign-in
 1. **Authentication → Providers → Email** — make sure it's enabled.
 2. For quick local testing, **Authentication → Sign In / Providers → Email**:
