@@ -7,7 +7,7 @@ window.Prefs = (function () {
   const DICT = {
     en: {
       // nav / screens
-      "nav.home": "Home", "nav.cards": "Cards", "nav.activity": "Activity", "nav.budget": "Budget", "nav.goals": "Goals", "nav.more": "More",
+      "nav.home": "Home", "nav.cards": "Accounts", "nav.activity": "Activity", "nav.budget": "Budget", "nav.goals": "Goals", "nav.more": "More",
       "scr.dashboard": "Dashboard", "scr.accounts": "Accounts", "scr.transactions": "Transactions", "scr.budgets": "Budgets",
       "scr.goals": "Goals & savings", "scr.bills": "Bills & subscriptions", "scr.debts": "Debts & loans",
       "scr.reports": "Reports & insights", "scr.settings": "Settings", "scr.more": "More",
