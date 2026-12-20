@@ -266,63 +266,161 @@ window.App = (function () {
   // ========================================================
 
   async function renderDashboard() {
+    const now = new Date();
     const period = window.API.monthStart();
-    const [accounts, txns, budgets, bills, recent] = await Promise.all([
+    const sixIso = isoDay(new Date(now.getFullYear(), now.getMonth() - 5, 1));
+    const lastIso = isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const [accounts, txns6, budgets, bills, goals] = await Promise.all([
       window.API.listAccounts(),
-      window.API.listTransactions({ from: period, limit: 500 }),
+      window.API.listTransactions({ from: sixIso, limit: 5000 }),
       window.API.listBudgets(period),
       window.API.listBills(),
-      window.API.listTransactions({ limit: 5 })
+      window.API.listGoals()
     ]);
+    const txns = txns6.filter((t) => t.occurred_on >= period);
+    const lastM = txns6.filter((t) => t.occurred_on >= lastIso && t.occurred_on < period);
+    const recent = txns6.slice(0, 4);
+
     const upcoming = bills.map((b) => ({ b, i: billDueInfo(b) }))
       .filter((x) => !x.i.postedThisMonth && x.i.diffDays <= 7)
       .sort((a, b) => a.i.diffDays - b.i.diffDays).slice(0, 3);
     $("bellDot").classList.toggle("hidden", upcoming.length === 0);
 
+    // ---- totals ----
     const nw = sumByCur(accounts.map((a) => ({ amt: Number(a.balance), cur: a.currency })));
     const netWorth = nw.base;
-    const income = txns.filter((t) => t.amount > 0).reduce((s, t) => s + tBase(t), 0);
-    const spending = txns.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(tBase(t)), 0);
-
-    // change vs last month = this month's net flow relative to last month's closing net worth
+    const sumIn = (list) => list.filter((t) => t.amount > 0).reduce((s, t) => s + tBase(t), 0);
+    const sumOut = (list) => list.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(tBase(t)), 0);
+    const income = sumIn(txns), spending = sumOut(txns);
+    const lastIncome = sumIn(lastM), lastSpending = sumOut(lastM);
     const flow = income - spending;
     const prev = netWorth - flow;
     let change = "";
     if (txns.length && Math.abs(prev) > 0.005) {
       const pct = (flow / Math.abs(prev)) * 100;
       change = `<span class="chg">${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(1)}%</span><span>${esc(T("d.vsLastMonth"))}</span>`;
-    } else if (txns.length) {
-      change = `<span class="chg">${money(flow, true)}</span><span>${esc(T("c.thisMonth"))}</span>`;
     }
+    // trend pill vs last month; goodUp = whether an increase is good
+    const trend = (cur, last, goodUp) => {
+      if (!(last > 0)) return `<div class="trend muted">${esc(T("d.noLastMonth"))}</div>`;
+      const pct = ((cur - last) / last) * 100;
+      const up = pct >= 0, good = up === goodUp;
+      return `<div class="trend ${good ? "good" : "bad"}">${up ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}% <span class="muted">${esc(T("d.vsLastMonth"))}</span></div>`;
+    };
 
-    // daily spending chart
-    const nowD = new Date();
-    const dim = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0).getDate();
-    const todayN = nowD.getDate();
-    const daily = Array(dim).fill(0);
+    // ---- account cards ----
+    const accCards = accounts.map((a) => {
+      const neg = Number(a.balance) < 0;
+      return `<div class="acc-card t-${esc(a.type || "bank")}${neg ? " neg" : ""}"${editAttr("acc", a)}>
+        <div class="acc-top"><span class="acc-ic">${svg(a.type === "card" ? "card" : a.type === "cash" ? "cash" : a.type === "ewallet" ? "ewallet" : "bank", 18)}</span><span class="acc-cur">${esc(a.currency || "USD")}</span></div>
+        <div class="acc-name">${esc(a.name)}</div>
+        <div class="acc-bal">${money(a.balance, false, a.currency)}</div>
+        <div class="acc-type">${esc(T("a.type." + (a.type || "bank")))}${a.due_day ? " · " + esc(T("c.dueDay", { x: a.due_day })) : ""}</div>
+      </div>`;
+    }).join("") + `<button class="acc-card acc-add" id="dashAddAcc">${svg("plus", 22, 2)}<span>${esc(T("a.addAccount").replace(/^\+\s*/, ""))}</span></button>`;
+
+    // ---- quick actions ----
+    const qa = [["qaExpense", "expense", "d.qa.expense", "var(--red-soft)", "var(--red)"],
+      ["qaIncome", "income", "d.qa.income", "var(--green-soft)", "var(--green)"],
+      ["qaTransfer", "transfer", "d.qa.transfer", "var(--accent-soft)", "var(--accent)"],
+      ["qaGoal", "check", "d.qa.goal", "var(--amber-soft)", "var(--amber-ink)"]]
+      .map(([id, ic, l, bg, fg]) => `<button class="qa" id="${id}"><span class="qa-ic" style="background:${bg};color:${fg}">${svg(ic, 20, 1.9)}</span><span>${esc(T(l))}</span></button>`).join("");
+
+    // ---- spending by category (ring donut) ----
+    const byCat = {};
     txns.filter((t) => t.amount < 0).forEach((t) => {
-      const d = parseInt(t.occurred_on.slice(8, 10), 10);
-      if (d >= 1 && d <= dim) daily[d - 1] += Math.abs(tBase(t));
+      const k = t.category_id || "none";
+      if (!byCat[k]) byCat[k] = { name: catLabel(t.category), color: t.category ? t.category.color : "#6B7280", amt: 0 };
+      byCat[k].amt += Math.abs(tBase(t));
     });
-    const maxD = Math.max(1, ...daily);
-    const bw = 300 / dim;
-    const dayBars = daily.map((v, i) => {
-      const h = v > 0 ? Math.max(2, (v / maxD) * 78) : 0;
-      const style = i + 1 === todayN ? "fill:var(--accent)" : "fill:var(--accent);opacity:.45";
-      return `<rect x="${(10 + i * bw + 1).toFixed(1)}" y="${(88 - h).toFixed(1)}" width="${Math.max(bw - 2, 1).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" style="${style}"><title>${i + 1}: ${money(v)}</title></rect>`;
-    }).join("");
-    const avgPerDay = spending / Math.max(1, todayN);
-    const dayTicks = [1, Math.ceil(dim / 2), dim].map((d) =>
-      `<text x="${(10 + (d - 1) * bw + bw / 2).toFixed(1)}" y="104" text-anchor="middle" font-size="10" style="fill:var(--muted)">${d}</text>`).join("");
+    let segs = Object.values(byCat).sort((a, b) => b.amt - a.amt);
+    if (segs.length > 5) {
+      const rest = segs.slice(4).reduce((s, g) => s + g.amt, 0);
+      segs = segs.slice(0, 4).concat([{ name: T("d.other"), color: "#9AA1B2", amt: rest }]);
+    }
+    const R = 52, CIRC = 2 * Math.PI * R;
+    let off = 0;
+    const ring = spending > 0 ? segs.map((g) => {
+      const len = (g.amt / spending) * CIRC;
+      const gap = segs.length > 1 ? Math.min(3, len * 0.3) : 0;
+      const el = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${g.color}" stroke-width="16" stroke-dasharray="${Math.max(len - gap, 0.1).toFixed(2)} ${CIRC.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 70 70)"/>`;
+      off += len; return el;
+    }).join("") : "";
+    const donutCard = `<div class="card">
+      <div class="row-between" style="margin-bottom:12px"><span class="card-title">${esc(T("d.byCat"))}</span><a class="link" href="#/reports">${esc(T("c.viewAll"))}</a></div>
+      ${spending > 0 ? `<div class="donut-wrap">
+        <svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="${esc(T("d.byCat"))}">
+          <circle cx="70" cy="70" r="${R}" fill="none" style="stroke:var(--track)" stroke-width="16"/>${ring}
+          <text x="70" y="64" text-anchor="middle" font-size="10.5" style="fill:var(--muted)">${esc(T("d.spent"))}</text>
+          <text x="70" y="82" text-anchor="middle" font-size="${money(spending).length > 9 ? 12 : 14.5}" font-weight="700" style="fill:var(--ink)">${money(spending)}</text>
+        </svg>
+        <div class="legend">${segs.map((g) => `<div class="lg"><span class="dot" style="background:${g.color}"></span><span class="lg-n">${esc(g.name)}</span><b>${Math.round(g.amt / spending * 100)}%</b></div>`).join("")}</div>
+      </div>` : `<div class="empty" style="padding:18px 0">${esc(T("r.noSpending"))}</div>`}
+    </div>`;
 
-    // budget snapshot
-    const spentByCat = {};
-    txns.filter((t) => t.amount < 0 && t.category_id).forEach((t) => {
-      spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(tBase(t));
+    // ---- 6-month income vs spending ----
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: fmtD(d, "ms"), inc: 0, exp: 0, cur: i === 0 });
+    }
+    txns6.forEach((t) => {
+      const mm = months.find((x) => x.key === t.occurred_on.slice(0, 7));
+      if (!mm) return;
+      if (t.amount > 0) mm.inc += tBase(t); else mm.exp += Math.abs(tBase(t));
     });
+    const maxV = Math.max(1, ...months.map((x) => Math.max(x.inc, x.exp)));
+    const gw = 300 / 6, baseY = 112, maxH = 92;
+    const bars = months.map((mm, i) => {
+      const x = 10 + i * gw + gw / 2;
+      const ih = mm.inc ? Math.max(2, (mm.inc / maxV) * maxH) : 0, eh = mm.exp ? Math.max(2, (mm.exp / maxV) * maxH) : 0;
+      const op = mm.cur ? "1" : ".55";
+      return `<rect x="${(x - 13).toFixed(1)}" y="${(baseY - ih).toFixed(1)}" width="11" height="${ih.toFixed(1)}" rx="3" style="fill:var(--green);opacity:${op}"><title>${esc(mm.label)}: +${money(mm.inc)}</title></rect>
+        <rect x="${(x + 2).toFixed(1)}" y="${(baseY - eh).toFixed(1)}" width="11" height="${eh.toFixed(1)}" rx="3" style="fill:var(--red);opacity:${op}"><title>${esc(mm.label)}: -${money(mm.exp)}</title></rect>
+        <text x="${x.toFixed(1)}" y="128" text-anchor="middle" font-size="10" font-weight="${mm.cur ? 700 : 400}" style="fill:${mm.cur ? "var(--ink)" : "var(--muted)"}">${esc(mm.label)}</text>`;
+    }).join("");
+    const trendCard = `<div class="card">
+      <div class="row-between" style="margin-bottom:6px"><span class="card-title">${esc(T("d.sixMonths"))}</span>
+        <span class="lg-inline"><span><span class="dot" style="background:var(--green)"></span>${esc(T("t.income"))}</span><span><span class="dot" style="background:var(--red)"></span>${esc(T("t.expense"))}</span></span></div>
+      <svg viewBox="0 0 320 134" style="width:100%;height:auto;display:block" role="img" aria-label="${esc(T("d.sixMonths"))}">
+        <line x1="10" y1="${baseY}" x2="310" y2="${baseY}" style="stroke:var(--line)" stroke-width="1"/>${bars}
+      </svg>
+      <div class="net-row"><span class="muted">${esc(T("d.netThisMonth"))}</span><b class="${flow >= 0 ? "pos" : "danger"}">${money(flow, true)}</b></div>
+    </div>`;
+
+    // ---- budget rings ----
+    const spentByCat = {};
+    txns.filter((t) => t.amount < 0 && t.category_id).forEach((t) => { spentByCat[t.category_id] = (spentByCat[t.category_id] || 0) + Math.abs(tBase(t)); });
     const topBudgets = budgets.filter((b) => Number(b.amount) > 0)
       .map((b) => ({ ...b, spent: spentByCat[b.category_id] || 0 }))
-      .sort((a, b) => b.spent / b.amount - a.spent / a.amount).slice(0, 3);
+      .sort((a, b) => b.spent / b.amount - a.spent / a.amount).slice(0, 4);
+    const r2 = 24, c2 = 2 * Math.PI * r2;
+    const budgetCard = topBudgets.length ? `<div class="card">
+      <div class="row-between" style="margin-bottom:12px"><span class="card-title">${esc(T("d.budget"))}</span><a class="link" href="#/budgets">${esc(T("c.viewAll"))}</a></div>
+      <div class="rings">${topBudgets.map((b) => {
+        const pct = b.spent / Number(b.amount), p = Math.min(pct, 1);
+        const col = pct >= 1 ? "var(--red)" : pct >= 0.85 ? "var(--amber)" : catColor(b.category);
+        return `<div class="ring-item"><svg width="62" height="62" viewBox="0 0 62 62">
+            <circle cx="31" cy="31" r="${r2}" fill="none" style="stroke:var(--track)" stroke-width="7"/>
+            <circle cx="31" cy="31" r="${r2}" fill="none" style="stroke:${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(c2 * p).toFixed(1)} ${c2.toFixed(1)}" transform="rotate(-90 31 31)"/>
+            <text x="31" y="35" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--ink)">${Math.round(pct * 100)}%</text></svg>
+          <div class="ring-n">${esc(catLabel(b.category))}</div><div class="ring-s ${pct >= 1 ? "danger" : "muted"}">${esc(money(Math.max(Number(b.amount) - b.spent, 0)))} ${esc(T("d.left"))}</div></div>`;
+      }).join("")}</div>
+    </div>` : `<div class="card"><div class="row-between"><span class="card-title">${esc(T("d.budget"))}</span><a class="link" href="#/budgets">${esc(T("d.setBudgets"))}</a></div></div>`;
+
+    // ---- goals + bills ----
+    const topGoals = goals.slice().sort((a, b) => (b.saved_amount / b.target_amount) - (a.saved_amount / a.target_amount)).slice(0, 3);
+    const goalsCard = topGoals.length ? `${secHead(T("d.goals"), "#/goals", T("c.viewAll"))}<div class="card">${topGoals.map((g) => {
+      const p = Math.min(1, Number(g.saved_amount) / (Number(g.target_amount) || 1));
+      return `<div class="bar"${editAttr("goal", g)}><div class="bar-top"><span>${esc(g.name)}</span><span class="muted">${money(g.saved_amount)} / ${money(g.target_amount)}</span></div>
+        <div class="track"><div class="fill" style="width:${(p * 100).toFixed(1)}%;background:${g.color || "var(--accent)"}"></div></div></div>`;
+    }).join("")}</div>` : "";
+    const billsCard = upcoming.length ? `${secHead(T("d.upcoming"), "#/bills", T("c.allBills"))}
+      <div class="list">${upcoming.map(({ b, i }) => `
+        <div class="item"${editAttr("bill", b)}><div class="ic" style="background:${i.cls === "r" ? "var(--red-soft)" : "var(--amber-soft)"};color:${i.cls === "r" ? "var(--red)" : "var(--amber-ink)"}">${svg("calendar")}</div>
+          <div class="mid"><div class="t">${esc(b.name)}</div><div class="s">${esc(T("bl.due", { x: i.dueLabel }))}</div></div>
+          <div class="amt">${money(b.amount)}</div><span class="badge ${i.cls}" style="margin-left:4px">${esc(i.status)}</span>
+        </div>`).join("")}</div>` : "";
 
     screenEl.innerHTML = `
       <div class="hero">
@@ -332,34 +430,27 @@ window.App = (function () {
         ${nw.USD && nw.KHR ? `<div class="split">${splitChips(nw)}</div>` : ""}
         ${change ? `<div class="d">${change}</div>` : ""}
       </div>
+
+      <div class="acc-strip">${accCards}</div>
+      <div class="qa-row">${qa}</div>
+
       <div class="stat-grid">
-        <div class="stat"><div class="l">${esc(T("d.income"))}</div><div class="v pos">${money(income, true)}</div></div>
-        <div class="stat"><div class="l">${esc(T("d.spending"))}</div><div class="v">${money(spending)}</div></div>
+        <div class="stat"><div class="l">${esc(T("d.income"))}</div><div class="v pos">${money(income, true)}</div>${trend(income, lastIncome, true)}</div>
+        <div class="stat"><div class="l">${esc(T("d.spending"))}</div><div class="v">${money(spending)}</div>${trend(spending, lastSpending, false)}</div>
       </div>
 
-      <div class="card" style="margin-top:16px">
-        <div class="row-between" style="margin-bottom:8px">
-          <span style="font-size:13px;font-weight:700">${esc(T("d.daily"))}</span>
-          <span class="muted" style="font-size:12px">${esc(T("d.avgDay", { x: money(avgPerDay) }))}</span>
-        </div>
-        <svg viewBox="0 0 320 110" style="width:100%;height:auto;display:block" role="img" aria-label="${esc(T("d.daily"))}">
-          <line x1="10" y1="88" x2="310" y2="88" style="stroke:var(--line)" stroke-width="1"/>
-          ${dayBars}${dayTicks}
-        </svg>
-      </div>
-
-      ${topBudgets.length ? `${secHead(T("d.budget"), "#/budgets", T("c.viewAll"))}<div class="card">${topBudgets.map(budgetBar).join("")}</div>` : ""}
-
-      ${upcoming.length ? `${secHead(T("d.upcoming"), "#/bills", T("c.allBills"))}
-      <div class="list">${upcoming.map(({ b, i }) => `
-        <div class="item"><div class="ic" style="background:${i.cls === "r" ? "var(--red-soft)" : "var(--amber-soft)"};color:${i.cls === "r" ? "var(--red)" : "var(--amber-ink)"}">${svg("calendar")}</div>
-          <div class="mid"><div class="t">${esc(b.name)}</div><div class="s">${esc(T("bl.due", { x: i.dueLabel }))}</div></div>
-          <div class="amt">${money(b.amount)}</div><span class="badge ${i.cls}" style="margin-left:4px">${esc(i.status)}</span>
-        </div>`).join("")}</div>` : ""}
+      <div class="dash-stack">${donutCard}${trendCard}${budgetCard}</div>
+      ${goalsCard}
+      ${billsCard}
 
       ${secHead(T("d.recent"), "#/transactions", T("c.seeAll"))}
       ${recent.length ? `<div class="list">${recent.map((t) => txnItem(t, true)).join("")}</div>` : `<div class="empty">${esc(T("d.noTxns"))}</div>`}
     `;
+    $("dashAddAcc").onclick = () => modalAccount();
+    $("qaExpense").onclick = () => modalTransaction(null, "expense");
+    $("qaIncome").onclick = () => modalTransaction(null, "income");
+    $("qaTransfer").onclick = () => modalTransfer();
+    $("qaGoal").onclick = () => modalGoal();
     bindDeletes();
   }
 
@@ -870,12 +961,12 @@ window.App = (function () {
   // MODALS (create / edit)
   // ========================================================
 
-  async function modalTransaction(rec) {
+  async function modalTransaction(rec, presetKind) {
     const e = isRec(rec) ? rec : null;
     const [accounts, cats] = await Promise.all([window.API.listAccounts(), window.API.listCategories()]);
     if (!accounts.length) { toast(T("md.needAccountFirst")); location.hash = "#/accounts"; return; }
-    let kind = e && Number(e.amount) > 0 ? "income" : "expense";
-    const expenseFirst = cats.filter((c) => c.kind === "expense").concat(cats.filter((c) => c.kind !== "expense"));
+    let kind = e ? (Number(e.amount) > 0 ? "income" : "expense") : (presetKind === "income" ? "income" : "expense");
+    const expenseFirst = cats.filter((c) => c.kind === kind).concat(cats.filter((c) => c.kind !== kind));
     openModal(`
       <h3>${esc(T(e ? "md.editTxn" : "md.addTxn"))}</h3>
       <div class="seg" id="txnSeg">
