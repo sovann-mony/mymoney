@@ -120,6 +120,9 @@ and opens CSV export in your normal browser.
 - **Debts** — balances, APR, minimum payments.
 - **Reports** — spending by category (donut) with **date-range filters** (this month / last month / 3M / 6M / this year), a 6-month income-vs-expense trend, and CSV export.
 - **Settings** — name, base currency (USD, KHR, …), categories.
+- **Language** — English / ខ្មែរ (Khmer), switchable on the sign-in screen and under More → Display. Default category names and dates are shown in Khmer too.
+- **Theme** — Light / Dark / Auto (follows the phone, or Telegram's theme inside the Mini App). Saved per device.
+- **Forgot password** — sends a reset link by email (Supabase Auth).
 
 ## Notes & next steps
 
