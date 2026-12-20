@@ -469,7 +469,10 @@ window.App = (function () {
           <div class="muted" style="font-size:13px;margin-bottom:8px">${esc(T("g.of", { a: money(saved), b: money(target) }) + by)}</div>
           <span class="badge ${cls}">${esc(label)}</span>
         </div>
-        <button class="icon-btn ghost" data-add-funds="${esc(g.id)}" aria-label="${esc(T("g.addTo", { x: g.name }))}">${svg("plus", 18, 2)}</button>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+          <button class="icon-btn ghost" data-add-funds="${esc(g.id)}" aria-label="${esc(T("g.addTo", { x: g.name }))}">${svg("plus", 18, 2)}</button>
+          <span class="item" style="padding:0;border:none">${delBtn("data-del-goal", g.id)}</span>
+        </div>
       </div>`;
     }).join("") + `<a class="add-ghost" id="addGoalGhost">${esc(T("g.add"))}</a>`;
 
@@ -477,6 +480,7 @@ window.App = (function () {
     screenEl.querySelectorAll("[data-add-funds]").forEach((b) => {
       b.onclick = () => modalAddFunds(goals.find((x) => x.id === b.dataset.addFunds));
     });
+    bindDeletes();
   }
 
   async function renderBills() {
@@ -1020,6 +1024,7 @@ window.App = (function () {
     wire("data-del-bill", window.API.deleteBill, "x.bill");
     wire("data-del-debt", window.API.deleteDebt, "x.debt");
     wire("data-del-transfer", window.API.deleteTransfer, "x.transfer");
+    wire("data-del-goal", window.API.deleteGoal, "x.goal");
   }
 
   // ---------- month switcher (Budgets) ----------

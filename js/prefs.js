@@ -33,7 +33,7 @@ window.Prefs = (function () {
       "c.confirmDelete": "Delete this {x}?", "c.uncategorized": "Uncategorized",
       "c.amount": "Amount", "c.name": "Name", "c.date": "Date", "c.account": "Account", "c.category": "Category", "c.description": "Description",
       "c.thisMonth": "this month",
-      "x.transaction": "transaction", "x.account": "account", "x.bill": "bill", "x.debt": "debt", "x.transfer": "transfer",
+      "x.transaction": "transaction", "x.account": "account", "x.bill": "bill", "x.debt": "debt", "x.transfer": "transfer", "x.goal": "goal",
       // dashboard
       "d.netWorth": "Net worth", "d.vsLastMonth": "vs last month", "d.income": "Income · this month", "d.spending": "Spending · this month",
       "d.daily": "Daily spending", "d.avgDay": "Avg {x} / day", "d.budget": "This month's budget", "d.upcoming": "Upcoming bills",
@@ -112,7 +112,7 @@ window.Prefs = (function () {
       "c.confirmDelete": "លុប{x}នេះមែនទេ?", "c.uncategorized": "គ្មានប្រភេទ",
       "c.amount": "ចំនួនទឹកប្រាក់", "c.name": "ឈ្មោះ", "c.date": "កាលបរិច្ឆេទ", "c.account": "គណនី", "c.category": "ប្រភេទ", "c.description": "ការពិពណ៌នា",
       "c.thisMonth": "ខែនេះ",
-      "x.transaction": "ប្រតិបត្តិការ", "x.account": "គណនី", "x.bill": "វិក្កយបត្រ", "x.debt": "បំណុល", "x.transfer": "ការផ្ទេរ",
+      "x.transaction": "ប្រតិបត្តិការ", "x.account": "គណនី", "x.bill": "វិក្កយបត្រ", "x.debt": "បំណុល", "x.transfer": "ការផ្ទេរ", "x.goal": "គោលដៅ",
       "d.netWorth": "ទ្រព្យសម្បត្តិសុទ្ធ", "d.vsLastMonth": "ធៀបនឹងខែមុន", "d.income": "ចំណូល · ខែនេះ", "d.spending": "ចំណាយ · ខែនេះ",
       "d.daily": "ការចំណាយប្រចាំថ្ងៃ", "d.avgDay": "មធ្យម {x} / ថ្ងៃ", "d.budget": "ថវិកាខែនេះ", "d.upcoming": "វិក្កយបត្រជិតដល់",
       "d.recent": "សកម្មភាពថ្មីៗ", "d.noTxns": "មិនទាន់មានប្រតិបត្តិការនៅឡើយ។ ចុច + ដើម្បីបន្ថែម។", "d.notifications": "ការជូនដំណឹង",
