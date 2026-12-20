@@ -81,9 +81,9 @@ html[lang="km"] .topbar h2{font-size:20px;letter-spacing:0}
 .top-actions{display:flex;align-items:center;gap:8px}
 .greet{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
 .avatar{width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0;overflow:hidden}
-.avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.avatar.lg{width:52px;height:52px;font-size:20px}
-.avatar.xl{width:84px;height:84px;font-size:30px}
+.avatar img{width:100%;height:100%;max-width:100%;object-fit:cover;display:block}
+.avatar.lg{width:44px;height:44px;font-size:17px}
+.avatar.xl{width:60px;height:60px;font-size:22px}
 .profile-head{display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none}
 .btn-ghost.danger-ghost{color:var(--red)}
 .greet .hello{font-size:12.5px;color:var(--muted)}
